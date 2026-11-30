@@ -243,6 +243,12 @@ body[data-role="owner"] .card.role-owner{display:block}
  </section>
 
  <section id="reliability" class="page hidden">
+  <div class="card">
+   <h2>單獨進行信賴度測試</h2>
+   <p class="muted">生產完成後才烘烤也沒關係；搜尋生產單或料號，就能另外開始信賴度測試。</p>
+   <div class="field"><label>搜尋已完成生產</label><input id="relProductionSearch" placeholder="輸入生產單號或料號" autocomplete="off"></div>
+   <div id="standaloneReliabilityResults" class="production-list reliability-search-results"><div class="muted">請輸入生產單號或料號開始搜尋</div></div>
+  </div>
   <div class="card"><h2>待做信賴度的生產單</h2><p class="muted">信賴度與 IPQC 分開；產品烤漆完成後，再進來做首件酒精與 3M600 測試。</p><div id="relMsg"></div><div id="pendingReliability" class="production-list"></div></div>
   <div id="reliabilityFormCard" class="card hidden">
    <h2 id="reliabilityFormTitle">完成信賴度測試</h2>
@@ -327,6 +333,7 @@ let currentUser=null, productions=[], inspections=[], reliability=[], parts=[], 
 const CLOUD_CACHE_KEY="ipqc_v416_master_cache";
 const CLOUD_LIVE_OVERLAP_MS=45*1000,CLOUD_LIVE_MIN_MS=15*1000,CLOUD_FULL_REFRESH_MIN_MS=15*60*1000,CLOUD_RECONCILE_MIN_MS=60*1000,CLOUD_QUOTA_RETRY_MS=15*60*1000,CLOUD_MAX_RETRY_MS=5*60*1000;
 let cloudLoadRunning=false,queuedFullReload=false,cloudRetryTimer=null,cloudRetryDelay=60000,cloudPausedUntil=0,lastLiveSyncAt=null,lastLiveRequestAt=0,lastFullLoadAt=0,lastReconcileAt=0,localMutationVersion=0,cloudLoadError=null,productionLoadError=null,qcBatchLoadError=null,packingReportsLoadError=null,qcCreatePending=false,qcStepPending=false,packingReportPending=false,cloudRealtimeReady=false,cloudReconcileRunning=false,realtimeRenderTimer=null;
+let standaloneReliabilitySearchTimer=null,standaloneReliabilitySearchSeq=0,standaloneReliabilitySearchLoading=false,reliabilityOpenSeq=0;
 const cloudTableCounts={},cloudRealtimeChannels=[],cloudRealtimeStatus={};
 let currentLang=localStorage.getItem("ipqc_v416_lang")||"zh";
 const originalText=new WeakMap();
@@ -359,9 +366,10 @@ Object.assign(VI,{"雲端資料暫停，目前僅供查看":"Dữ liệu đám m
 Object.assign(VI,{"Supabase 流量額度已達上限，雲端資料暫停，目前僅供查看":"Dung lượng Supabase đã đạt giới hạn; dữ liệu đám mây tạm dừng và hiện chỉ có thể xem.","儲存回應中斷，系統無法確認本次狀態。請勿重複送出，待雲端恢復後按「立即重試」確認。":"Phản hồi lưu dữ liệu bị gián đoạn nên hệ thống không thể xác nhận trạng thái. Không gửi lại; sau khi đám mây khôi phục, hãy bấm “Thử lại ngay” để kiểm tra."});
 Object.assign(VI,{"📷 首件照片":"📷 Ảnh mẫu đầu tiên","選好生產單即可先拍照並儲存，不必現在填巡檢數量；晚點再回來完成巡檢。":"Chọn lệnh sản xuất để chụp và lưu ảnh trước; chưa cần nhập số lượng kiểm tra, có thể quay lại hoàn thành sau.","首件照片":"Ảnh mẫu đầu tiên","首件照片預覽":"Xem trước ảnh mẫu đầu tiên","尚未選擇生產單":"Chưa chọn lệnh sản xuất","儲存後可以先離開本頁；照片會保留在這張生產單，巡檢可稍後再填。":"Sau khi lưu, có thể rời trang; ảnh sẽ được giữ trong lệnh sản xuất và phần kiểm tra có thể điền sau.","儲存首件照片":"Lưu ảnh mẫu đầu tiên","巡檢內容（可稍後完成）":"Nội dung kiểm tra (có thể hoàn thành sau)","首件照片儲存後，不需要立刻填寫以下巡檢資料。":"Sau khi lưu ảnh mẫu đầu tiên, không cần điền ngay dữ liệu kiểm tra bên dưới.","尚未拍攝":"Chưa chụp","照片待儲存":"Ảnh đang chờ lưu","已儲存":"Đã lưu","更換照片":"Đổi ảnh","請先選擇生產單再拍攝首件照片":"Hãy chọn lệnh sản xuất trước khi chụp ảnh mẫu đầu tiên","請先拍攝或選擇首件照片":"Hãy chụp hoặc chọn ảnh mẫu đầu tiên trước","首件照片已儲存，可稍後再完成巡檢":"Đã lưu ảnh mẫu đầu tiên; có thể hoàn thành kiểm tra sau","首件照片儲存失敗：":"Lưu ảnh mẫu đầu tiên thất bại: ","首件照片儲存失敗，巡檢尚未送出":"Không lưu được ảnh mẫu đầu tiên; dữ liệu kiểm tra chưa được gửi","切換生產單會清除尚未儲存的首件照片，確定切換嗎？":"Đổi lệnh sản xuất sẽ xóa ảnh mẫu đầu tiên chưa lưu. Bạn có chắc muốn đổi không?","首件：":"Mẫu đầu tiên: ","巡檢照片：":"Ảnh kiểm tra: "});
 Object.assign(VI,{"照片紀錄":"Hồ sơ ảnh","測試照片":"Ảnh kiểm tra","查看首件":"Xem ảnh mẫu","查看測試":"Xem ảnh kiểm tra","尚未拍攝首件":"Chưa chụp ảnh mẫu","沒有測試照片":"Không có ảnh kiểm tra"});
+Object.assign(VI,{"單獨進行信賴度測試":"Thực hiện kiểm tra độ tin cậy riêng","生產完成後才烘烤也沒關係；搜尋生產單或料號，就能另外開始信賴度測試。":"Có thể kiểm tra sau khi hoàn thành sản xuất và sấy; hãy tìm lệnh sản xuất hoặc mã hàng để bắt đầu.","搜尋已完成生產":"Tìm lệnh sản xuất đã hoàn thành","輸入生產單號或料號":"Nhập số lệnh sản xuất hoặc mã hàng","請輸入生產單號或料號開始搜尋":"Nhập số lệnh sản xuất hoặc mã hàng để tìm kiếm","正在搜尋已完成生產單…":"Đang tìm lệnh sản xuất đã hoàn thành…","找不到符合的已完成生產單":"Không tìm thấy lệnh sản xuất đã hoàn thành phù hợp","結果較多，請輸入更完整的生產單號或料號。":"Có nhiều kết quả; hãy nhập số lệnh sản xuất hoặc mã hàng đầy đủ hơn.","完成日期：":"Ngày hoàn thành: ","最近測試：":"Kiểm tra gần nhất: ","開啟時確認紀錄":"Xác nhận hồ sơ khi mở","上次 NG／待重測":"Lần trước NG / chờ kiểm tra lại","上次 OK":"Lần trước OK","開始重測":"Bắt đầu kiểm tra lại","再次測試":"Kiểm tra lại","信賴度再次測試":"Kiểm tra độ tin cậy lần nữa","生產已完成，可單獨進行烘烤後測試":"Sản xuất đã hoàn thành; có thể kiểm tra riêng sau khi sấy","前次已完成，本次會新增一筆測試紀錄":"Lần trước đã hoàn thành; lần này sẽ thêm một bản ghi kiểm tra mới"});
 const VI_KEYS=Object.keys(VI).sort((a,b)=>b.length-a.length);
 function t(text){if(currentLang!=="vi")return text;return VI_KEYS.reduce((value,key)=>value.split(key).join(VI[key]),String(text))}
-function applyLanguage(){document.documentElement.lang=currentLang==="vi"?"vi":"zh-Hant";document.querySelectorAll("body *").forEach(el=>{for(const node of el.childNodes){if(node.nodeType===Node.TEXT_NODE&&node.nodeValue.trim()){if(!originalText.has(node))originalText.set(node,node.nodeValue);const raw=originalText.get(node),trim=raw.trim();node.nodeValue=raw.replace(trim,t(trim))}}["placeholder","title","aria-label","alt"].forEach(attr=>{if(!el.hasAttribute(attr))return;const dataKey=`original${attr.replace(/-([a-z])/g,(_,c)=>c.toUpperCase()).replace(/^./,c=>c.toUpperCase())}`;if(!el.dataset[dataKey])el.dataset[dataKey]=el.getAttribute(attr);el.setAttribute(attr,t(el.dataset[dataKey]))})});["langBtnLogin","langBtnHeader"].forEach(id=>{if($(id))$(id).textContent=currentLang==="zh"?"VI":"中文"});if(currentUser&&$("userInfo"))$("userInfo").textContent=`${t(currentUser.name)}｜${currentUser.account}`}
+function applyLanguage(){document.documentElement.lang=currentLang==="vi"?"vi":"zh-Hant";document.querySelectorAll("body *").forEach(el=>{for(const node of el.childNodes){if(node.nodeType===Node.TEXT_NODE&&node.nodeValue.trim()){if(!originalText.has(node))originalText.set(node,node.nodeValue);const raw=originalText.get(node),trim=raw.trim();node.nodeValue=raw.replace(trim,t(trim))}}["placeholder","title","aria-label","alt"].forEach(attr=>{if(!el.hasAttribute(attr))return;const dataKey=`original${attr.replace(/-([a-z])/g,(_,c)=>c.toUpperCase()).replace(/^./,c=>c.toUpperCase())}`;if(!el.dataset[dataKey])el.dataset[dataKey]=el.getAttribute(attr);el.setAttribute(attr,t(el.dataset[dataKey]))})});["langBtnLogin","langBtnHeader"].forEach(id=>{if($(id))$(id).textContent=currentLang==="zh"?"VI":"中文"});if(currentUser&&$("userInfo"))$("userInfo").textContent=`${t(currentUser.name)}｜${currentUser.account}`;["reliabilityFormTitle","relProductionInfo"].forEach(id=>{const el=$(id);if(el?.dataset.zh&&el?.dataset.vi)el.textContent=currentLang==="vi"?el.dataset.vi:el.dataset.zh})}
 const nativeAlert=window.alert.bind(window),nativeConfirm=window.confirm.bind(window);window.alert=value=>nativeAlert(t(value));window.confirm=value=>nativeConfirm(t(value));
 function toggleLanguage(){currentLang=currentLang==="zh"?"vi":"zh";localStorage.setItem("ipqc_v416_lang",currentLang);renderAll();applyLanguage()}
 function joinUnique(ids,label){const names=ids.map(id=>$(id)?.value.trim()).filter(Boolean);if(new Set(names).size!==names.length){alert(`${label}不可重複選擇`);return null}return names.join("｜")}
@@ -403,7 +411,8 @@ function productionTotals(pid){let ok=0,ng=0;inspections.filter(x=>String(x.prod
 function statusPill(s){if(s==="active")return '<span class="pill ok">🟢 生產中</span>';if(s==="paused")return '<span class="pill pause">🟡 暫停</span>';return '<span class="pill done">⚫ 已完成</span>'}
 function relRecordsFor(pid){return reliability.filter(x=>String(x.production_id)===String(pid)).sort((a,b)=>new Date(b.created_at||0)-new Date(a.created_at||0))}
 function relFor(pid){return relRecordsFor(pid)[0]||null}
-function reliabilityIsNg(r){return !!r&&(r.alcohol_result==="NG"||r.tape_3m600_result==="NG")}
+function reliabilityIsOk(r){return !!r&&r.alcohol_result==="OK"&&r.tape_3m600_result==="OK"}
+function reliabilityIsNg(r){return !!r&&!reliabilityIsOk(r)}
 function requiredReliabilitySlot(p,now=new Date()){
  const started=new Date(p.started_at||p.created_at||now), slots=[];
  const startDay=new Date(started.getFullYear(),started.getMonth(),started.getDate());
@@ -1121,6 +1130,40 @@ function renderPackingReports(){
  const rows=packingReports.filter(x=>x.report_date===today());
  container.innerHTML=rows.length?rows.map(r=>{const total=num(r.printing_ng)+num(r.baking_ng)+num(r.material_ng);return `<div class="production-card"><div class="production-head"><div><div class="production-part">${esc(r.part_number)}</div><div class="small muted">${esc(localDateTime(r.created_at))}｜${esc(r.created_by||"3F3")}</div></div><span class="pill ng">NG ${total}</span></div><div class="meta">印刷 NG：${num(r.printing_ng)}｜烤漆 NG：${num(r.baking_ng)}｜素材不良：${num(r.material_ng)}</div></div>`}).join(""):'<div class="muted">今日尚無包裝 NG 紀錄</div>';
 }
+function renderStandaloneReliabilitySearch(){
+ const input=$("relProductionSearch"),container=$("standaloneReliabilityResults");if(!input||!container)return;
+ const query=input.value.trim().toLowerCase();
+ if(!query){container.innerHTML=`<div class="muted">${esc(t("請輸入生產單號或料號開始搜尋"))}</div>`;return}
+ const matches=productions.filter(p=>p.status==="completed"&&[p.production_no,displayProductionNo(p.production_no),p.part_number_code].some(value=>String(value||"").toLowerCase().includes(query))).sort((a,b)=>new Date(b.completed_at||b.updated_at||b.created_at||0)-new Date(a.completed_at||a.updated_at||a.created_at||0));
+ const rows=matches.slice(0,10);
+ container.innerHTML=rows.length?rows.map(p=>{const latest=relFor(p.id),lastNg=reliabilityIsNg(latest),statusLabel=!latest?"開啟時確認紀錄":lastNg?"上次 NG／待重測":"上次 OK",statusClass=!latest?"pending":lastNg?"ng":"ok",status=`<span class="pill ${statusClass}">${esc(t(statusLabel))}</span>`,actionLabel=!latest?"開始測試":lastNg?"開始重測":"再次測試",action=cloudWritesReady()&&v4Ready?`<button type="button" class="btn primary" onclick="startReliability('${esc(p.id)}')">${esc(t(actionLabel))}</button>`:`<span class="pill pause">${esc(t("雲端資料暫停，目前僅供查看"))}</span>`,lastTest=latest?`<br>${esc(t("最近測試："))}${esc(latest.test_date||localDateTime(latest.created_at)||"-")}｜${esc(t("99% 酒精"))} ${esc(latest.alcohol_result||"-")}｜3M600 ${esc(latest.tape_3m600_result||"-")}`:"";return `<div class="production-card"><div class="production-head"><div><div class="production-no">${esc(displayProductionNo(p.production_no))}</div><div class="production-part">${esc(p.part_number_code)}</div></div>${status}</div><div class="meta">${esc(t("完成日期："))}${esc(localDateTime(p.completed_at||p.updated_at||p.created_at))}｜${esc(t("機台"))}：${esc(p.machine||"-")}${lastTest}</div><div class="actions">${action}</div></div>`}).join(""):`<div class="muted">${esc(t(standaloneReliabilitySearchLoading?"正在搜尋已完成生產單…":"找不到符合的已完成生產單"))}</div>`;
+ if(matches.length>10)container.innerHTML+=`<div class="muted small">${esc(t("結果較多，請輸入更完整的生產單號或料號。"))}</div>`;
+}
+function normalizeStandaloneReliabilityQuery(value){
+ const cleaned=String(value||"").trim().replace(/[,*()]/g,"");
+ return cleaned.replace(/^P(\d{2})\/(\d{2})\/(\d{2})/i,(_,year,month,day)=>`P20${year}${month}${day}`);
+}
+async function searchStandaloneReliabilityRemote(query,sequence){
+ if(sequence!==standaloneReliabilitySearchSeq||!v4Ready||Date.now()<cloudPausedUntil)return;
+ const raw=String(query||"").trim().replace(/[,*()]/g,""),normalized=normalizeStandaloneReliabilityQuery(raw);
+ if(raw.length<2)return;
+ standaloneReliabilitySearchLoading=true;renderStandaloneReliabilitySearch();
+ const filters=[`production_no.ilike.%${raw}%`,`part_number_code.ilike.%${raw}%`];
+ if(normalized&&normalized.toLowerCase()!==raw.toLowerCase())filters.push(`production_no.ilike.%${normalized}%`);
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000);
+ try{
+  const {data,error}=await sb.from("production_orders").select("*").eq("status","completed").or(filters.join(",")).order("completed_at",{ascending:false}).limit(20).abortSignal(controller.signal);
+  if(error)throw error;
+  if(sequence===standaloneReliabilitySearchSeq&&Array.isArray(data))productions=mergeFreshRows(productions,data);
+ }catch(error){if(error?.name!=="AbortError")console.warn("Standalone reliability search failed",error)}
+ finally{clearTimeout(timeout);if(sequence===standaloneReliabilitySearchSeq){standaloneReliabilitySearchLoading=false;renderStandaloneReliabilitySearch()}}
+}
+function queueStandaloneReliabilitySearch(){
+ clearTimeout(standaloneReliabilitySearchTimer);standaloneReliabilitySearchSeq+=1;standaloneReliabilitySearchLoading=false;renderStandaloneReliabilitySearch();
+ const query=$("relProductionSearch")?.value.trim()||"",sequence=standaloneReliabilitySearchSeq;
+ if(query.length<2)return;
+ standaloneReliabilitySearchTimer=setTimeout(()=>searchStandaloneReliabilityRemote(query,sequence),450);
+}
 function renderAll(){
  $("partList").innerHTML=parts.map(x=>`<option value="${esc(x.code)}">${esc(x.keywords||"")}</option>`).join("");
  $("employeeList").innerHTML=employees.map(x=>`<option value="${esc(x.name)}">${esc(employeeRoleLabel(x.role))}</option>`).join("");
@@ -1156,6 +1199,7 @@ function renderAll(){
  renderQcRangeStats();
  renderQcBatchLists();
  renderBusinessAnalysis();
+ renderStandaloneReliabilitySearch();
  $("pendingReliability").innerHTML=pending.length?pending.map(p=>{const s=reliabilityState(p),action=cloudWritesReady()&&v4Ready?`<button class="btn primary" style="margin-top:10px" onclick="startReliability('${p.id}')">${s.needsRetest?'開始重測':'開始測試'}</button>`:`<span class="pill pause" style="margin-top:10px">雲端資料暫停，目前僅供查看</span>`;return `<div class="production-card"><div class="production-no">${esc(displayProductionNo(p.production_no))}</div><div class="production-part">${esc(p.part_number_code)}</div><div class="meta">開始：${esc(localDateTime(p.started_at))}｜機台：${esc(p.machine||"-")}<br>${s.needsRetest?'<span class="ngtxt"><b>上次 NG，待改善後重測</b></span>':`應測時段：${esc(slotLabel(s.required))}`}</div>${action}</div>`}).join(""):'<div class="muted">目前沒有待測項目</div>';
  renderRecords();renderReliabilityRecords();renderPackingReports();
  $("partsTable").innerHTML=`<table><tr><th>料號</th><th>品名／關鍵字</th><th>印刷難度</th><th>操作</th></tr>${parts.map(x=>{const rated=!!difficultyFactor(x.difficulty_level);return `<tr><td>${esc(x.code)}</td><td>${esc(x.keywords||"")}</td><td><b>${difficultyStarsHtml(x.difficulty_level)}</b>${rated?`（×${difficultyFactor(x.difficulty_level)}）`:""}</td><td class="delete-cell">${currentUser?.account==="chengyin"&&!rated?`<button class="btn secondary" onclick="ratePartDifficulty('${esc(x.code)}',.5)"><span class="half-star" role="img" aria-label="半顆星"></span></button> <button class="btn secondary" onclick="ratePartDifficulty('${esc(x.code)}',1)">⭐</button> <button class="btn secondary" onclick="ratePartDifficulty('${esc(x.code)}',2)">⭐⭐</button> <button class="btn secondary" onclick="ratePartDifficulty('${esc(x.code)}',3)">⭐⭐⭐</button> `:rated?'<span class="pill done">已固定</span> ':""}${canManage()?`<button class="btn danger" onclick="deletePart('${x.id}')">刪除</button>`:"-"}</td></tr>`}).join("")}</table>`;
@@ -1230,7 +1274,38 @@ function startInspectionFor(id){
  resetInspectionForm(true);
 }
 $("inspectionProduction").onchange=()=>{const next=$("inspectionProduction").value,previous=inspectionDraftProductionId;if($("firstPhoto").files[0]&&String(previous)!==String(next)&&!confirm("切換生產單會清除尚未儲存的首件照片，確定切換嗎？")){ $("inspectionProduction").value=previous;return }if(String(previous)!==String(next))clearFirstArticleSelection();inspectionDraftProductionId=next;syncInspectionQualityUi();syncFirstArticleUi()};
-function startReliability(id){if(!requireCloudWrite()||!v4Ready)return;const p=productions.find(x=>String(x.id)===String(id));if(!p)return;if(p.status==="paused")return alert("此生產單目前暫停，不列入信賴度待測；恢復生產後才能測試。");const previous=relFor(id),isRetest=reliabilityIsNg(previous),attempt=relRecordsFor(id).length+1;showPage("reliability");$("relProductionId").value=id;$("reliabilityFormTitle").textContent=isRetest?`信賴度重測（第 ${attempt} 次）`:`完成信賴度測試（第 ${attempt} 次）`;$("relProductionInfo").textContent=isRetest?`${p.production_no}｜${p.part_number_code}｜上次結果 NG，請在改善後重測並填寫改善說明`:`${p.production_no}｜${p.part_number_code}｜烤漆完成後進行測試`;$("reliabilityFormCard").classList.remove("hidden");window.scrollTo({top:document.body.scrollHeight,behavior:"smooth"})}
+async function startReliability(id){
+ if(!requireCloudWrite()||!v4Ready)return;
+ const openSeq=++reliabilityOpenSeq;
+ const p=productions.find(x=>String(x.id)===String(id));if(!p)return;
+ if(p.status==="paused")return alert("此生產單目前暫停，不列入信賴度待測；恢復生產後才能測試。");
+ const cachedRecords=relRecordsFor(id),controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000);
+ let previous=null,recordCount=0;
+ try{
+  const {data,count,error}=await sb.from("reliability_tests").select("*",{count:"exact"}).eq("production_id",id).order("created_at",{ascending:false}).limit(1).abortSignal(controller.signal);
+  if(error)throw error;
+  if(openSeq!==reliabilityOpenSeq){clearTimeout(timeout);return}
+  previous=data?.[0]||null;recordCount=Math.max(Number.isInteger(count)?count:0,cachedRecords.length);
+  if(previous)reliability=mergeFreshRows(reliability,[previous]);
+ }catch(error){clearTimeout(timeout);if(openSeq!==reliabilityOpenSeq)return;const detail=error?.message||error;return alert(currentLang==="vi"?`Hiện không thể xác nhận hồ sơ kiểm tra độ tin cậy của lệnh sản xuất này. Vui lòng thử lại sau.\n${detail}`:`目前無法確認這張生產單的信賴度紀錄，請稍後再試。\n${detail}`)}
+ clearTimeout(timeout);
+ const isRetest=reliabilityIsNg(previous),isRepeat=!!previous&&!isRetest,attempt=recordCount+1;
+ const productionLabel=`${displayProductionNo(p.production_no)}｜${p.part_number_code}`;
+ showPage("reliability");
+ ["relAlcohol","relTape","relTester","relNotes"].forEach(fieldId=>$(fieldId).value="");
+ clearPhotoSelection("relPhoto","relPreview");
+ document.querySelectorAll('.result-buttons[data-result-target="relAlcohol"] .result-btn,.result-buttons[data-result-target="relTape"] .result-btn').forEach(button=>button.classList.remove("active-ok","active-ng"));
+ $("relProductionId").value=id;
+ const titleZh=isRetest?`信賴度重測（第 ${attempt} 次）`:isRepeat?`信賴度再次測試（第 ${attempt} 次）`:`完成信賴度測試（第 ${attempt} 次）`;
+ const titleVi=isRetest?`Kiểm tra độ tin cậy lại (lần ${attempt})`:isRepeat?`Kiểm tra độ tin cậy lần nữa (lần ${attempt})`:`Hoàn thành kiểm tra độ tin cậy (lần ${attempt})`;
+ const infoZh=isRetest?`${productionLabel}｜上次結果 NG，請在改善後重測並填寫改善說明`:isRepeat?`${productionLabel}｜前次已完成，本次會新增一筆測試紀錄`:`${productionLabel}｜${p.status==="completed"?"生產已完成，可單獨進行烘烤後測試":"烤漆完成後進行測試"}`;
+ const infoVi=isRetest?`${productionLabel}｜Kết quả trước là NG; hãy kiểm tra lại sau khi cải thiện và ghi rõ nội dung cải thiện`:isRepeat?`${productionLabel}｜Lần trước đã hoàn thành; lần này sẽ thêm một bản ghi kiểm tra mới`:`${productionLabel}｜${p.status==="completed"?"Sản xuất đã hoàn thành; có thể kiểm tra riêng sau khi sấy":"Kiểm tra sau khi sấy hoàn tất"}`;
+ const titleEl=$("reliabilityFormTitle"),infoEl=$("relProductionInfo");
+ titleEl.dataset.zh=titleZh;titleEl.dataset.vi=titleVi;infoEl.dataset.zh=infoZh;infoEl.dataset.vi=infoVi;
+ titleEl.textContent=currentLang==="vi"?titleVi:titleZh;infoEl.textContent=currentLang==="vi"?infoVi:infoZh;
+ $("reliabilityFormCard").classList.remove("hidden");
+ $("reliabilityFormCard").scrollIntoView({behavior:"smooth",block:"start"});
+}
 document.querySelectorAll(".result-buttons").forEach(g=>g.querySelectorAll(".result-btn").forEach(b=>b.onclick=()=>{const target=$(g.dataset.resultTarget);target.value=b.dataset.value;g.querySelectorAll(".result-btn").forEach(x=>x.classList.remove("active-ok","active-ng"));b.classList.add(b.dataset.value==="OK"?"active-ok":"active-ng")}));
 function setupPreview(inputId,imgId){$(inputId).onchange=()=>{inspectionDraftProductionId=$("inspectionProduction").value||inspectionDraftProductionId;const f=$(inputId).files[0];if(!f)return;const img=$(imgId);if(img.src&&img.src.startsWith("blob:"))URL.revokeObjectURL(img.src);img.src=URL.createObjectURL(f);img.classList.remove("hidden")}}
 $("firstPhoto").onchange=()=>{const pid=$("inspectionProduction").value;if(!pid){alert("請先選擇生產單再拍攝首件照片");clearFirstArticleSelection();syncFirstArticleUi();return}inspectionDraftProductionId=pid;$("firstPhotoMsg").innerHTML="";const file=$("firstPhoto").files[0];if(file){const img=$("firstPreview");if(img.src&&img.src.startsWith("blob:"))URL.revokeObjectURL(img.src);img.src=URL.createObjectURL(file);img.classList.remove("hidden")}syncFirstArticleUi()};
@@ -1324,7 +1399,6 @@ $("saveReliabilityBtn").onclick=async()=>{
    if(error)throw error;
    recordLocalMutation();reliability=mergeFreshRows(reliability,[data]);
    await uploadPhoto($("relPhoto").files[0],"reliability",data.id,"信賴度");
-  const keepProductionId=pid;
   $("relAlcohol").value="";
   $("relTape").value="";
   $("relTester").value="";
@@ -1335,12 +1409,8 @@ $("saveReliabilityBtn").onclick=async()=>{
   relImg.removeAttribute("src");
   relImg.classList.add("hidden");
   document.querySelectorAll('.result-buttons[data-result-target="relAlcohol"] .result-btn,.result-buttons[data-result-target="relTape"] .result-btn').forEach(btn=>btn.classList.remove("active-ok","active-ng"));
-   const latestProduction=productions.find(x=>String(x.id)===String(keepProductionId));
-  $("relProductionId").value=keepProductionId;
-  if(latestProduction){
-   $("relProductionInfo").textContent=`${latestProduction.production_no}｜${latestProduction.part_number_code}｜烤漆完成後進行測試`;
-    $("reliabilityFormCard").classList.remove("hidden");
-   }
+  $("relProductionId").value="";
+  $("reliabilityFormCard").classList.add("hidden");
    renderAll();
   const improved=wasRetest&&!reliabilityIsNg(data);
   alert(improved?"✅ 重測 OK，已記錄為改善完成":reliabilityIsNg(data)?"⚠️ 測試仍為 NG，將繼續列入待重測":"✅ 完成信賴度測試");
@@ -1423,6 +1493,7 @@ $("addEmployeeBtn").onclick=async()=>{if(!requireCloudWrite()||!canManage())retu
 
 $("langBtnLogin").onclick=toggleLanguage;
 $("langBtnHeader").onclick=toggleLanguage;
+$("relProductionSearch").oninput=queueStandaloneReliabilitySearch;
 function setupZeroClearInputs(){
  ["aOk","aNg","bOk","bNg","pOk","pNg","qcStepPrintingNg","qcStepBakingNg","qcStepMaterialNg","qcBatchTotalQty","packingReportPrintingNg","packingReportBakingNg","packingReportMaterialNg"].forEach(id=>{
   const el=$(id);
