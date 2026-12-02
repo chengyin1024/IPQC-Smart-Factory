@@ -59,7 +59,7 @@ body[data-role="owner"] .card.role-owner{display:block}
   <div class="field"><label>密碼</label><input id="password" type="password" autocomplete="current-password"></div>
   <label style="display:flex;gap:8px;align-items:center;margin:8px 0 14px"><input id="remember" type="checkbox" style="width:auto">記住登入</label>
   <button id="loginBtn" class="btn primary" style="width:100%">登入</button>
-  <p class="small muted">老闆：chengyin｜主管：3F｜員工：3F1</p>
+  <p class="small muted">老闆：chengyin｜主管：3F｜QC：3F1、3F2、3F4｜包裝：3F3</p>
  </div>
 </section>
 
@@ -325,8 +325,10 @@ body[data-role="owner"] .card.role-owner{display:block}
 const SUPABASE_URL="https://huhenjkybvzkqczkvmkh.supabase.co";
 const SUPABASE_KEY="sb_publishable_cFXdFQJi9cAiBDNXMcHEYw_yYKMKP5D";
 const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
-const ACCOUNTS={chengyin:{password:"0000",role:"owner",name:"老闆"},"3F":{password:"0000",role:"supervisor",name:"主管"},"3F1":{password:"0000",role:"worker",name:"阿霞"},"3F2":{password:"0000",role:"worker",name:"阿翠"},"3F3":{password:"0000",role:"packer",name:"阿英"}};
+const ACCOUNT_PASSWORD_HASH="PXvL6nrkJjJpUDmOsy611o9K1CAMmf25TLsCxK1yNbg=";
+const ACCOUNTS={chengyin:{passwordHash:ACCOUNT_PASSWORD_HASH,role:"owner",name:"老闆"},"3F":{passwordHash:ACCOUNT_PASSWORD_HASH,role:"supervisor",name:"主管"},"3F1":{passwordHash:ACCOUNT_PASSWORD_HASH,role:"worker",name:"阿霞"},"3F2":{passwordHash:ACCOUNT_PASSWORD_HASH,role:"worker",name:"阿翠"},"3F3":{passwordHash:ACCOUNT_PASSWORD_HASH,role:"packer",name:"阿英"},"3F4":{passwordHash:ACCOUNT_PASSWORD_HASH,role:"worker",name:"阿億"}};
 const $=id=>document.getElementById(id);
+async function passwordHash(value){const material=await crypto.subtle.importKey("raw",new TextEncoder().encode(value),"PBKDF2",false,["deriveBits"]),bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt:new TextEncoder().encode("ipqc-smart-factory-v416"),iterations:120000,hash:"SHA-256"},material,256);return btoa(String.fromCharCode(...new Uint8Array(bits)))}
 const PRODUCTION_QUALITY_NOTE_PREFIX="__QC_INSPECTORS__=";
 const FIRST_ARTICLE_PARENT_TYPE="inspection",FIRST_ARTICLE_PHOTO_TYPE="首件（生產單）";
 let currentUser=null, productions=[], inspections=[], reliability=[], parts=[], employees=[], photos=[], qcReports=[], qcBatches=[], qcBatchSteps=[], packingReports=[], v4Ready=true, qcBatchReady=true, packingReportsReady=true, productionQualityReady=true, inspectionDraftProductionId='', currentQcBatchId=null, editingQcBatchId=null, qcReportView='today', recordView='all';
@@ -356,7 +358,7 @@ Object.assign(VI,{"印刷人員 KPI":"KPI nhân viên in","所有道次都納入
 Object.assign(VI,{"所有道次都納入；最後完成數量會計給每位參與印刷手，同一人在同批只計一次，公司總產量不重複。烤漆 NG 不計入印刷人員 KPI 與個人良率；個人重疊工時只計一次。":"Bao gồm tất cả công đoạn; số lượng hoàn thành cuối cùng được tính cho mỗi thợ in tham gia, cùng một người trong cùng một lô chỉ tính một lần và tổng sản lượng công ty không bị lặp. NG sơn không tính vào KPI hoặc tỷ lệ đạt cá nhân của thợ in; giờ cá nhân bị chồng chỉ tính một lần.","KPI NG（不含烤漆）":"NG KPI (không gồm NG sơn)"});
 Object.assign(VI,{"⭐ 待評印刷難度":"⭐ Chờ đánh giá độ khó in","新料號完成 QC 後在這裡評級；評過一次後，同料號未來批次會自動沿用。":"Đánh giá mã hàng mới tại đây sau khi hoàn thành QC; các lô sau của cùng mã sẽ tự động áp dụng.","請輸入料號查看印刷難度":"Nhập mã hàng để xem độ khó in","尚未評級，完成 QC 後會交給老闆評定":"Chưa đánh giá; sau khi hoàn thành QC sẽ gửi chủ đánh giá","印刷難度":"Độ khó in","待評星級":"Chờ đánh giá sao","難度換算量":"Sản lượng quy đổi độ khó","所有道次都納入；⭐×1.0、⭐½×1.125、⭐⭐×1.25、⭐⭐⭐×1.5。尚未評級的批次暫不列入個人 KPI，評級後自動納入；公司總產量不受影響。烤漆 NG 不計入印刷人員 KPI 與個人良率。":"Bao gồm mọi công đoạn; ⭐×1.0, ⭐½×1.125, ⭐⭐×1.25, ⭐⭐⭐×1.5. Lô chưa đánh giá tạm thời không tính KPI cá nhân và sẽ tự động được tính sau khi đánh giá; tổng sản lượng công ty không đổi. NG sơn không tính vào KPI và tỷ lệ đạt cá nhân."});
 Object.assign(VI,{"已固定":"Đã cố định","此料號已評過星級，不需重新評分":"Mã hàng này đã được đánh giá và không cần chấm lại"});
-Object.assign(VI,{"修改料號":"Sửa mã hàng","請輸入正確料號":"Nhập mã hàng chính xác","料號修改成功":"Đã sửa mã hàng","只有 3F1、3F2 可以修改未完成批次的料號":"Chỉ 3F1 và 3F2 được sửa mã hàng của lô chưa hoàn thành","確定修改料號？":"Xác nhận sửa mã hàng?","原料號：":"Mã cũ: ","新料號：":"Mã mới: ","確認修改":"Xác nhận sửa","取消":"Hủy"});
+Object.assign(VI,{"修改料號":"Sửa mã hàng","請輸入正確料號":"Nhập mã hàng chính xác","料號修改成功":"Đã sửa mã hàng","只有 3F1、3F2、3F4 可以修改未完成批次的料號":"Chỉ 3F1, 3F2 và 3F4 được sửa mã hàng của lô chưa hoàn thành","確定修改料號？":"Xác nhận sửa mã hàng?","原料號：":"Mã cũ: ","新料號：":"Mã mới: ","確認修改":"Xác nhận sửa","取消":"Hủy"});
 Object.assign(VI,{"完成":"Hoàn thành","完成本批 QC":"Hoàn thành lô QC này"});
 Object.assign(VI,{"完成日期區間":"Khoảng ngày hoàn thành","區間內沒有已完成生產單":"Không có lệnh sản xuất hoàn thành trong khoảng ngày đã chọn","開始日期不可晚於結束日期":"Ngày bắt đầu không được sau ngày kết thúc"});
 Object.assign(VI,{"輸入完整或部分料號":"Nhập toàn bộ hoặc một phần mã hàng"});
@@ -444,8 +446,8 @@ function firstArticlePhotoForProduction(productionId){
 }
 function firstArticlePhotoLink(productionId,label="查看照片",emptyText="-"){const photo=firstArticlePhotoForProduction(productionId);return photo?`<button type="button" class="photo-link" data-url="${esc(photo.public_url)}" onclick="openPhotoViewer(this.dataset.url)">${esc(label)}</button>`:`<span class="photo-empty">${esc(emptyText)}</span>`}
 function isPackerUser(){return currentUser?.role==="packer"}
-function isQcReportOnlyUser(){return ["3F1","3F2","3F3"].includes(currentUser?.account)}
-function canEditQcBatchPart(){return isOwner()||["3F1","3F2"].includes(currentUser?.account)}
+function isQcReportOnlyUser(){return ["3F1","3F2","3F3","3F4"].includes(currentUser?.account)}
+function canEditQcBatchPart(){return isOwner()||["3F1","3F2","3F4"].includes(currentUser?.account)}
 function enforcePageId(id){
  if(id==="businessAnalysis"&&currentUser?.account!=="chengyin")return null;
  return isQcReportOnlyUser()&&id!=="qcReport"?null:id
@@ -714,14 +716,14 @@ async function ratePartDifficulty(code,level){
 function editQcBatchPart(id){
  if(!requireCloudWrite()||!qcBatchReady)return;
  const batch=qcBatches.find(x=>String(x.id)===String(id));
- if(!batch||batch.status!=="in_progress"||!canEditQcBatchPart())return alert("只有老闆、3F1、3F2 可以修改未完成批次的料號");
+ if(!batch||batch.status!=="in_progress"||!canEditQcBatchPart())return alert("只有老闆、3F1、3F2、3F4 可以修改未完成批次的料號");
  editingQcBatchId=batch.id;$("editQcPartInput").value=batch.part_number||"";$("editQcPartBatchInfo").innerHTML=`批次：<b>${esc(batch.batch_no)}</b><br>原料號：<b>${esc(batch.part_number)}</b>`;$("editQcPartModal").classList.remove("hidden");$("editQcPartInput").focus();applyLanguage()
 }
 function closeEditQcPartModal(){editingQcBatchId=null;$("editQcPartModal").classList.add("hidden");$("editQcPartInput").value=""}
 async function saveQcBatchPartEdit(){
  if(!requireCloudWrite()||!qcBatchReady)return;
  const batch=qcBatches.find(x=>String(x.id)===String(editingQcBatchId));
- if(!batch||batch.status!=="in_progress"||!canEditQcBatchPart()){closeEditQcPartModal();return alert("只有老闆、3F1、3F2 可以修改未完成批次的料號")}
+ if(!batch||batch.status!=="in_progress"||!canEditQcBatchPart()){closeEditQcPartModal();return alert("只有老闆、3F1、3F2、3F4 可以修改未完成批次的料號")}
  const oldPart=String(batch.part_number||"").trim(),newPart=$("editQcPartInput").value.trim();if(!newPart)return alert("請輸入正確料號");if(newPart===oldPart)return closeEditQcPartModal();
  if(!confirm(`確定修改料號？\n原料號：${oldPart}\n新料號：${newPart}`))return;
  try{
@@ -790,7 +792,7 @@ if($("qcHistoryViewBtn"))$("qcHistoryViewBtn").onclick=()=>setQcReportView("hist
  if($("businessResetBtn"))$("businessResetBtn").onclick=()=>{setBusinessAnalysisDefaults(true);$("businessKeyword").value="";renderBusinessAnalysis()};
  ["doneProductionStartDate","doneProductionEndDate"].forEach(id=>{if($(id))$(id).onchange=renderCompletedProductions});
  if($("doneProductionPart"))$("doneProductionPart").oninput=renderCompletedProductions;
-$("loginBtn").onclick=()=>{const a=$("account").value.trim(),p=$("password").value,f=ACCOUNTS[a];if(!f||f.password!==p)return msg($("loginMsg"),"帳號或密碼錯誤");currentUser={account:a,...f};if($("remember").checked)localStorage.setItem("ipqc_v4_login",JSON.stringify(currentUser));enterApp()};
+$("loginBtn").onclick=async()=>{const a=$("account").value.trim(),p=$("password").value,f=ACCOUNTS[a];if(!f||await passwordHash(p)!==f.passwordHash)return msg($("loginMsg"),"帳號或密碼錯誤");currentUser={account:a,role:f.role,name:f.name};if($("remember").checked)localStorage.setItem("ipqc_v4_login",JSON.stringify(currentUser));else localStorage.removeItem("ipqc_v4_login");enterApp()};
 $("logoutBtn").onclick=()=>{localStorage.removeItem("ipqc_v4_login");location.reload()};
 async function enterApp(){document.body.dataset.role=currentUser.role;$("loginPage").classList.add("hidden");$("appPage").classList.remove("hidden");$("userInfo").textContent=`${currentUser.name}｜${currentUser.account}`;setupRealtimeSync();await loadAll();const defaultPage=currentUser?.account==="chengyin"?"dashboard":currentUser?.account==="3F"?"production":"qcReport";showPage(defaultPage);}
 function readMasterCache(){try{return JSON.parse(localStorage.getItem(CLOUD_CACHE_KEY)||"null")||{}}catch{return {}}}
@@ -1519,7 +1521,7 @@ applyLanguage();
 
 window.changeProduction=changeProduction;window.completeProduction=completeProduction;window.startInspectionFor=startInspectionFor;window.startReliability=startReliability;window.deleteProduction=deleteProduction;window.deleteInspection=deleteInspection;window.deleteReliability=deleteReliability;window.deletePart=deletePart;window.deleteEmployee=deleteEmployee;window.selectQcBatch=selectQcBatch;window.deleteQcBatch=deleteQcBatch;window.ratePartDifficulty=ratePartDifficulty;window.editQcBatchPart=editQcBatchPart;window.closeEditQcPartModal=closeEditQcPartModal;
 setInterval(loadLiveData,30000);setInterval(reconcileCloudState,60000);setInterval(()=>{if(currentUser&&!document.hidden)loadAll(false)},900000);setInterval(updateQcSelectedBatchInfo,60000);document.addEventListener("visibilitychange",()=>{if(document.hidden){stopRealtimeSync();return}if(currentUser){setupRealtimeSync();loadLiveData();reconcileCloudState();updateQcSelectedBatchInfo()}});window.addEventListener("pagehide",stopRealtimeSync);
-(async()=>{try{const saved=JSON.parse(localStorage.getItem("ipqc_v4_login")||"null");if(saved&&ACCOUNTS[saved.account]){currentUser=saved;await enterApp()}}catch(e){}})();
+(async()=>{try{const saved=JSON.parse(localStorage.getItem("ipqc_v4_login")||"null"),f=saved&&ACCOUNTS[saved.account];if(f){currentUser={account:saved.account,role:f.role,name:f.name};localStorage.setItem("ipqc_v4_login",JSON.stringify(currentUser));await enterApp()}}catch(e){}})();
 </script>
 </body>
 </html>
