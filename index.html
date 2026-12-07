@@ -331,7 +331,7 @@ const $=id=>document.getElementById(id);
 async function passwordHash(value){const material=await crypto.subtle.importKey("raw",new TextEncoder().encode(value),"PBKDF2",false,["deriveBits"]),bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt:new TextEncoder().encode("ipqc-smart-factory-v416"),iterations:120000,hash:"SHA-256"},material,256);return btoa(String.fromCharCode(...new Uint8Array(bits)))}
 const PRODUCTION_QUALITY_NOTE_PREFIX="__QC_INSPECTORS__=";
 const FIRST_ARTICLE_PARENT_TYPE="inspection",FIRST_ARTICLE_PHOTO_TYPE="首件（生產單）";
-let currentUser=null, productions=[], inspections=[], reliability=[], parts=[], employees=[], photos=[], qcReports=[], qcBatches=[], qcBatchSteps=[], packingReports=[], v4Ready=true, qcBatchReady=true, packingReportsReady=true, productionQualityReady=true, inspectionDraftProductionId='', currentQcBatchId=null, editingQcBatchId=null, qcReportView='today', recordView='all';
+let currentUser=null, productions=[], inspections=[], reliability=[], parts=[], employees=[], photos=[], qcReports=[], qcBatches=[], qcBatchSteps=[], packingReports=[], v4Ready=true, qcBatchReady=true, packingReportsReady=true, productionQualityReady=true, inspectionDraftProductionId='', currentQcBatchId=null, editingQcBatchId=null, qcReportView='today', recordView='all', productionCreatePending=false;
 const CLOUD_CACHE_KEY="ipqc_v416_master_cache";
 const CLOUD_LIVE_OVERLAP_MS=45*1000,CLOUD_LIVE_MIN_MS=15*1000,CLOUD_FULL_REFRESH_MIN_MS=15*60*1000,CLOUD_RECONCILE_MIN_MS=60*1000,CLOUD_QUOTA_RETRY_MS=15*60*1000,CLOUD_MAX_RETRY_MS=5*60*1000;
 let cloudLoadRunning=false,queuedFullReload=false,cloudRetryTimer=null,cloudRetryDelay=60000,cloudPausedUntil=0,lastLiveSyncAt=null,lastLiveRequestAt=0,lastFullLoadAt=0,lastReconcileAt=0,localMutationVersion=0,cloudLoadError=null,productionLoadError=null,qcBatchLoadError=null,packingReportsLoadError=null,qcCreatePending=false,qcStepPending=false,packingReportPending=false,cloudRealtimeReady=false,cloudReconcileRunning=false,realtimeRenderTimer=null;
@@ -1211,18 +1211,33 @@ function renderAll(){
  $("employeesTable").innerHTML=sortedEmployeeRoles.map(role=>{const rows=employeeGroups[role].slice().sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"zh-Hant"));return `<section class="employee-role-section"><div class="employee-role-title"><span>${esc(role)}</span><span class="employee-role-count">${rows.length}</span></div><table><tr><th>姓名</th><th>職務</th><th>操作</th></tr>${rows.map(x=>`<tr><td><b>${esc(x.name)}</b></td><td>${esc(role)}</td><td class="delete-cell">${canManage()?`<button class="btn danger" onclick="deleteEmployee('${x.id}')">刪除</button>`:"-"}</td></tr>`).join("")}</table></section>`}).join("")||'<div class="muted">目前沒有人員資料</div>';
  applyLanguage();
 }
-async function createProductionNo(){const d=today().replaceAll("-","");const same=productions.filter(x=>String(x.production_no||"").startsWith("P"+d));const n=String(same.length+1).padStart(3,"0");return `P${d}-${n}`}
+function productionNoSequence(value,dateKey){const match=String(value||"").match(new RegExp(`^P${dateKey}-(\\d+)$`));return match?num(match[1]):0}
+async function createProductionNo(){
+ const dateKey=today().replaceAll("-",""),prefix=`P${dateKey}-`,localMax=Math.max(0,...productions.map(row=>productionNoSequence(row.production_no,dateKey)));
+ const {data,error}=await sb.from("production_orders").select("production_no").like("production_no",`${prefix}%`).limit(2000);if(error)throw error;
+ const cloudMax=Math.max(0,...(data||[]).map(row=>productionNoSequence(row.production_no,dateKey))),next=Math.max(localMax,cloudMax)+1;
+ return `${prefix}${String(next).padStart(3,"0")}`
+}
 $("createProductionBtn").onclick=async()=>{
- if(!requireCloudWrite())return;
+ if(productionCreatePending||!requireCloudWrite())return;
  if(!v4Ready)return msg($("prodMsg"),featureUnavailableMessage("生產",productionLoadError,"請先執行 V4.1 的 install.sql"));
  const part=$("prodPart").value.trim();if(!part)return msg($("prodMsg"),"請填寫料號");
  const operatorNames=joinUnique(["prodOperator1","prodOperator2","prodOperator3"],"印刷手");if(operatorNames===null)return;if(!operatorNames)return msg($("prodMsg"),"請選擇至少一位印刷手");
  const qualityNames=joinUnique(["prodQualityInspector1","prodQualityInspector2","prodQualityInspector3"],"品檢人員");if(qualityNames===null)return;if(!qualityNames)return msg($("prodMsg"),"請選擇至少一位品檢人員");
  const assigned=[...operatorNames.split("｜"),...qualityNames.split("｜")];if(new Set(assigned).size!==assigned.length)return msg($("prodMsg"),"同一張生產單不可重複選擇同一人");
- const payload={production_no:await createProductionNo(),part_number_code:part,machine:$("prodMachine").value.trim(),operator_name:operatorNames,planned_qty:null,notes:notesWithProductionQuality($("prodNotes").value,qualityNames),status:"active",started_at:new Date().toISOString(),created_by:currentUser.account};
- try{await ensurePart(part);for(const name of operatorNames.split("｜"))await ensureEmployee(name,"印刷手");for(const name of qualityNames.split("｜"))await ensureEmployee(name,"品檢員")}catch(error){return msg($("prodMsg"),error.message||"基礎資料儲存失敗")}
- const {data,error}=await sb.from("production_orders").insert(payload).select().single();if(error)return msg($("prodMsg"),error.message);
- recordLocalMutation();productions=mergeFreshRows(productions,[data]);msg($("prodMsg"),`已建立 ${payload.production_no}`,true);["prodPart","prodMachine","prodOperator1","prodOperator2","prodOperator3","prodQualityInspector1","prodQualityInspector2","prodQualityInspector3","prodNotes"].forEach(id=>$(id).value="");renderAll()
+ const button=$("createProductionBtn"),basePayload={part_number_code:part,machine:$("prodMachine").value.trim(),operator_name:operatorNames,planned_qty:null,notes:notesWithProductionQuality($("prodNotes").value,qualityNames),status:"active",started_at:new Date().toISOString(),created_by:currentUser.account};productionCreatePending=true;if(button)button.disabled=true;
+ try{
+  await ensurePart(part);for(const name of operatorNames.split("｜"))await ensureEmployee(name,"印刷手");for(const name of qualityNames.split("｜"))await ensureEmployee(name,"品檢員");
+  let created=null,lastError=null;
+  for(let attempt=0;attempt<5&&!created;attempt++){
+   const payload={...basePayload,production_no:await createProductionNo()},{data,error}=await sb.from("production_orders").insert(payload).select().single();
+   if(!error){created=data;break}lastError=error;
+   if(error.code!=="23505"||!String(error.message||"").includes("production_no"))throw error
+  }
+  if(!created)throw lastError||new Error("生產單號建立失敗，請再試一次");
+  recordLocalMutation();productions=mergeFreshRows(productions,[created]);msg($("prodMsg"),`已建立 ${created.production_no}`,true);["prodPart","prodMachine","prodOperator1","prodOperator2","prodOperator3","prodQualityInspector1","prodQualityInspector2","prodQualityInspector3","prodNotes"].forEach(id=>$(id).value="");renderAll()
+ }catch(error){msg($("prodMsg"),error.message||"建立生產失敗")}
+ finally{productionCreatePending=false;if(button)button.disabled=false}
 }
 async function changeProduction(id,status){if(!requireCloudWrite()||!v4Ready)return;const now=new Date().toISOString(),payload={status,updated_at:now};if(status==="paused")payload.paused_at=now;if(status==="active")payload.resumed_at=now;const {data,error}=await sb.from("production_orders").update(payload).eq("id",id).select().single();if(error)return alert(error.message);recordLocalMutation();productions=mergeFreshRows(productions,[data]);renderAll()}
 async function completeProduction(id){if(!requireCloudWrite()||!v4Ready)return;const p=productions.find(x=>String(x.id)===String(id)),t=productionTotals(id);if(!confirm(`確定完成 ${p?.production_no}？\nOK ${t.ok}｜NG ${t.ng}｜良率 ${t.yield.toFixed(1)}%`))return;const completedAt=new Date().toISOString(),{data,error}=await sb.from("production_orders").update({status:"completed",completed_at:completedAt,updated_at:completedAt}).eq("id",id).select().single();if(error)return alert(error.message);recordLocalMutation();productions=mergeFreshRows(productions,[data]);renderAll()}
