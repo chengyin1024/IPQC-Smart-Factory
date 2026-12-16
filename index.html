@@ -26,6 +26,8 @@ header{position:sticky;top:0;z-index:30;background:var(--p);color:#fff;padding:1
 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.row{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .stat b{display:block;font-size:28px;margin-top:4px}.oktxt{color:var(--ok)}.ngtxt{color:var(--ng)}.warntxt{color:var(--warn)}
 .msg{padding:11px;border-radius:11px;margin-bottom:12px}.msg.ok{background:#e4f6e9;color:#155d30}.msg.err{background:#fee7e7;color:#8b1e1e}.msg.warn{background:#fff3d6;color:#855b00}
+.toast{position:fixed;top:78px;left:50%;z-index:200;transform:translate(-50%,-18px);min-width:min(360px,calc(100vw - 28px));max-width:560px;padding:13px 18px;border-radius:13px;background:#16643f;color:#fff;font-weight:900;text-align:center;box-shadow:0 10px 30px #0003;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}.toast.show{opacity:1;transform:translate(-50%,0)}.toast.error{background:#a52a24}
+.collapse-card{padding:0;overflow:hidden}.collapse-card>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px;cursor:pointer;font-size:1.17em;font-weight:900}.collapse-card>summary::-webkit-details-marker{display:none}.collapse-card>summary:after{content:"展開 ▼";font-size:13px;color:#547168}.collapse-card[open]>summary:after{content:"收合 ▲"}.collapse-card>.collapse-content{padding:0 16px 16px}
 .actions{display:flex;gap:8px;flex-wrap:wrap}.role-owner,.role-supervisor{display:none}
 body[data-role="owner"] .role-owner,body[data-role="owner"] .role-supervisor,body[data-role="supervisor"] .role-supervisor{display:initial}
 body[data-role="owner"] .card.role-owner{display:block}
@@ -50,6 +52,7 @@ body[data-role="owner"] .card.role-owner{display:block}
 </style>
 </head>
 <body>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 <section id="loginPage" class="login">
  <div class="login-card" style="position:relative">
   <button id="langBtnLogin" class="btn ghost" type="button" style="position:absolute;right:16px;top:16px">VI</button>
@@ -307,7 +310,7 @@ body[data-role="owner"] .card.role-owner{display:block}
  <section id="master" class="page hidden">
   <div class="card"><h2>料號管理</h2><div class="row"><div class="field"><label>料號 *</label><input id="newPartCode"></div><div class="field"><label>品名／關鍵字</label><input id="newPartKeywords"></div></div><button id="addPartBtn" class="btn primary">新增料號</button></div>
   <div class="card"><h2>人員管理</h2><div class="row"><div class="field"><label>姓名 *</label><input id="newEmployeeName"></div><div class="field"><label>職務</label><select id="newEmployeeRole"><option>印刷手</option><option>品檢員</option><option>主管</option></select></div></div><button id="addEmployeeBtn" class="btn primary">新增人員</button></div>
-  <div class="card"><h3>目前料號</h3><div id="partsTable" class="table-wrap"></div></div>
+  <details class="card collapse-card"><summary>目前料號</summary><div class="collapse-content"><div id="partsTable" class="table-wrap"></div></div></details>
   <div class="card"><h3>目前人員</h3><div id="employeesTable" class="table-wrap"></div></div>
  </section>
  <datalist id="partList"></datalist><datalist id="employeeList"></datalist>
@@ -411,6 +414,7 @@ const displayProductionNo=value=>String(value||"").replace(/^P\d{2}(\d{2})(\d{2}
 const today=()=>localDate(new Date());
 const nowParts=()=>{const d=new Date();return {date:localDate(d),time:d.toTimeString().slice(0,5),text:d.toLocaleString("zh-TW",{hour12:false})}};
 const msg=(el,text,ok=false)=>el.innerHTML=`<div class="msg ${ok?'ok':'err'}">${esc(t(text))}</div>`;
+let toastTimer=null;function showToast(text,error=false){const el=$("toast");if(!el)return;el.textContent=t(text);el.className=`toast${error?' error':''} show`;clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.className="toast",2600)}
 const canManage=()=>currentUser?.role==="owner"||currentUser?.role==="supervisor";
 const isOwner=()=>currentUser?.role==="owner";
 const accountDisplayName=value=>ACCOUNTS[String(value||"")]?.name||String(value||"-");
@@ -1241,7 +1245,7 @@ $("createProductionBtn").onclick=async()=>{
    if(error.code!=="23505"||!String(error.message||"").includes("production_no"))throw error
   }
   if(!created)throw lastError||new Error("生產單號建立失敗，請再試一次");
-  recordLocalMutation();productions=mergeFreshRows(productions,[created]);msg($("prodMsg"),`已建立 ${created.production_no}`,true);["prodPart","prodMachine","prodOperator1","prodOperator2","prodOperator3","prodQualityInspector1","prodQualityInspector2","prodQualityInspector3","prodNotes"].forEach(id=>$(id).value="");renderAll()
+  recordLocalMutation();productions=mergeFreshRows(productions,[created]);msg($("prodMsg"),`已建立 ${created.production_no}`,true);showToast(`新增成功：${created.production_no}`);["prodPart","prodMachine","prodOperator1","prodOperator2","prodOperator3","prodQualityInspector1","prodQualityInspector2","prodQualityInspector3","prodNotes"].forEach(id=>$(id).value="");renderAll()
  }catch(error){msg($("prodMsg"),error.message||"建立生產失敗")}
  finally{productionCreatePending=false;if(button)button.disabled=false}
 }
@@ -1510,7 +1514,7 @@ function renderReliabilityRecords(){
  $("reliabilityTable").innerHTML=`<table><tr><th>日期／次數</th><th>生產單</th><th>料號</th><th>酒精</th><th>3M600</th><th>改善追蹤</th><th>測試人員</th><th>照片紀錄</th><th>操作</th></tr>${reliability.map(r=>{const p=productions.find(x=>String(x.id)===String(r.production_id)),rows=relRecordsFor(r.production_id),latest=rows[0],attempt=attempts[String(r.id)]||1,older=rows.filter(x=>new Date(x.created_at||0)<new Date(r.created_at||0)),improved=!reliabilityIsNg(r)&&older.some(reliabilityIsNg),isLatest=String(latest?.id)===String(r.id),status=improved?'<span class="pill ok">✅ 改善後 OK</span>':reliabilityIsNg(r)?'<span class="pill ng">🔴 NG</span>':'<span class="pill ok">OK</span>';return `<tr><td>${esc(r.test_date||"")}<br><span class="small">第 ${attempt} 次${attempt>1?'（重測）':''}</span></td><td>${esc(displayProductionNo(p?.production_no||"-"))}</td><td>${esc(r.part_number_code||"")}</td><td>${r.alcohol_result==="NG"?'<span class="pill ng">NG</span>':'<span class="pill ok">OK</span>'}</td><td>${r.tape_3m600_result==="NG"?'<span class="pill ng">NG</span>':'<span class="pill ok">OK</span>'}</td><td>${status}${r.notes?`<div class="small" style="margin-top:6px">${esc(r.notes)}</div>`:""}</td><td>${esc(r.tester_name||"")}</td><td>${photoCell(r)}</td><td class="delete-cell">${isLatest&&reliabilityIsNg(r)?`<button class="btn primary" onclick="startReliability('${r.production_id}')">重測</button> `:""}${canManage()?`<button class="btn danger" onclick="deleteReliability('${r.id}')">刪除</button>`:"-"}</td></tr>`}).join("")}</table>`
 }
 $("recordSearch").oninput=renderRecords;$("recordDate").onchange=renderRecords;$("recordFilterAll").onclick=()=>{recordView="all";renderRecords()};$("recordFilterIssue").onclick=()=>{recordView="issue";renderRecords()};
-$("addPartBtn").onclick=async()=>{if(!requireCloudWrite()||!canManage())return;const code=$("newPartCode").value.trim();if(!code)return alert("請輸入料號");const {error}=await sb.from("part_numbers").insert({code,keywords:$("newPartKeywords").value.trim()});if(error)return alert(error.message);await loadAll()};
+$("addPartBtn").onclick=async()=>{if(!requireCloudWrite()||!canManage())return;const code=$("newPartCode").value.trim(),keywords=$("newPartKeywords").value.trim();if(!code)return alert("請輸入料號");const {error}=await sb.from("part_numbers").insert({code,keywords});if(error){showToast(error.code==="23505"?"此料號已存在":error.message,true);return}$("newPartCode").value="";$("newPartKeywords").value="";await loadAll();showToast(`料號 ${code} 新增成功`)};
 $("addEmployeeBtn").onclick=async()=>{if(!requireCloudWrite()||!canManage())return;const name=$("newEmployeeName").value.trim();if(!name)return alert("請輸入姓名");const {error}=await sb.from("employees").insert({name,role:$("newEmployeeRole").value});if(error)return alert(error.message);await loadAll()};
 
 
