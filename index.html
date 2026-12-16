@@ -398,6 +398,12 @@ const difficultyFactor=level=>({0.5:.875,1:1,2:1.25,3:1.5}[num(level)]||null);
 const difficultyStars=level=>num(level)===.5?"半顆星":difficultyFactor(level)?"⭐".repeat(num(level)):"待評星級";
 const difficultyStarsHtml=level=>num(level)===.5?'<span class="half-star" role="img" aria-label="半顆星"></span>':difficultyStars(level);
 function partDifficulty(partNumber){return parts.find(x=>String(x.code||"").trim().toLowerCase()===String(partNumber||"").trim().toLowerCase())}
+function partQcCreator(partNumber){
+ const key=String(partNumber||"").trim().toLowerCase();
+ const first=qcBatches.filter(batch=>String(batch.part_number||"").trim().toLowerCase()===key).sort((a,b)=>new Date(a.started_at||a.created_at||0)-new Date(b.started_at||b.created_at||0))[0];
+ const account=first?.started_by;
+ return account?`${accountDisplayName(account)}（${account}）`:"未記錄";
+}
 function updateQcPartDifficulty(){const el=$("qcPartDifficulty");if(!el)return;const part=partDifficulty($("qcBatchPartNumber")?.value),level=num(part?.difficulty_level);el.innerHTML=level?`印刷難度：${difficultyStarsHtml(level)}（×${difficultyFactor(level)}）`:"尚未評級，完成 QC 後會交給老闆評定"}
 const localDate=d=>{d=d||new Date();const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,"0"),day=String(d.getDate()).padStart(2,"0");return `${y}-${m}-${day}`};
 const localDateTime=value=>{const d=value instanceof Date?value:new Date(value);if(Number.isNaN(d.getTime()))return "";const y=String(d.getFullYear()).slice(-2),m=String(d.getMonth()+1).padStart(2,"0"),day=String(d.getDate()).padStart(2,"0");return `${y}/${m}/${day} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`};
@@ -1195,7 +1201,7 @@ function renderAll(){
  $("todoList").innerHTML=`<div class="meta">🧪 待信賴度：<b>${pending.length}</b> 件<br>🔴 今日 NG：<b>${ng}</b> 件<br>📝 今日巡檢：<b>${todayRows.length}</b> 次</div>`;
  const pendingDifficulty=[...new Set((qcBatches||[]).filter(x=>x.status==="completed"&&!difficultyFactor(x.difficulty_level)).map(x=>x.part_number))];
  $("todoList").innerHTML+=`<div class="meta">⭐ 待評星級：<b>${pendingDifficulty.length}</b> 個料號</div>`;
- const queue=$("difficultyQueue");if(queue)queue.innerHTML=pendingDifficulty.length?pendingDifficulty.map(code=>{const batches=qcBatches.filter(x=>x.status==="completed"&&x.part_number===code&&!difficultyFactor(x.difficulty_level)),latest=batches[0],ng=latest?qcBatchNg(latest.id):{printing:0,material:0};return `<div class="production-card"><div class="production-part">${esc(code)}</div><div class="meta">待評批次：${batches.length}｜最近完成量：${num(latest?.total_quantity).toLocaleString("zh-TW")}｜印刷／素材 NG：${num(ng.printing)+num(ng.material)}</div><div class="actions"><button class="btn secondary" onclick="ratePartDifficulty('${esc(code)}',.5)"><span class="half-star" role="img" aria-label="半顆星"></span> ×0.875</button><button class="btn secondary" onclick="ratePartDifficulty('${esc(code)}',1)">⭐ ×1.0</button><button class="btn secondary" onclick="ratePartDifficulty('${esc(code)}',2)">⭐⭐ ×1.25</button><button class="btn secondary" onclick="ratePartDifficulty('${esc(code)}',3)">⭐⭐⭐ ×1.5</button></div></div>`}).join(""):'<div class="muted">目前沒有待評級的新料號</div>';
+ const queue=$("difficultyQueue");if(queue)queue.innerHTML=pendingDifficulty.length?pendingDifficulty.map(code=>{const batches=qcBatches.filter(x=>x.status==="completed"&&x.part_number===code&&!difficultyFactor(x.difficulty_level)),latest=batches[0],ng=latest?qcBatchNg(latest.id):{printing:0,material:0},creator=partQcCreator(code);return `<div class="production-card"><div class="production-part">${esc(code)}</div><div class="meta">待評批次：${batches.length}｜最近完成量：${num(latest?.total_quantity).toLocaleString("zh-TW")}｜印刷／素材 NG：${num(ng.printing)+num(ng.material)}<br>建立人：${esc(creator)}</div><div class="actions"><button class="btn secondary" onclick="ratePartDifficulty('${esc(code)}',.5)"><span class="half-star" role="img" aria-label="半顆星"></span> ×0.875</button><button class="btn secondary" onclick="ratePartDifficulty('${esc(code)}',1)">⭐ ×1.0</button><button class="btn secondary" onclick="ratePartDifficulty('${esc(code)}',2)">⭐⭐ ×1.25</button><button class="btn secondary" onclick="ratePartDifficulty('${esc(code)}',3)">⭐⭐⭐ ×1.5</button></div></div>`}).join(""):'<div class="muted">目前沒有待評級的新料號</div>';
  renderQcProductionStats();
  renderQcActiveSignal();
  renderQcRangeStats();
