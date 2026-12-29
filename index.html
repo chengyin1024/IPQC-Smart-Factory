@@ -98,7 +98,8 @@ body[data-role="owner"] .card.role-owner{display:block}
  </section>
 
  <section id="production" class="page hidden">
-  <div class="card">
+  <div class="card"><h2>生產作業</h2><p class="muted">生產作業單由 QC 建立批次後自動產生，IPQC 只需在 IPQC 頁面進行巡檢。</p></div>
+  <div class="card hidden">
    <h2>建立生產</h2><div id="prodMsg"></div>
    <div class="row3">
     <div class="field"><label>料號 *</label><input id="prodPart" list="partList"></div>
@@ -694,6 +695,14 @@ function selectQcBatch(id,restoring=false,completionIntent=false){
  $("qcCompleteBatchBtn").classList.toggle("finish-ready",completionIntent);
  if(!restoring){$("qcStepPanel").scrollIntoView({behavior:"smooth",block:"start"});if(completionIntent)setTimeout(()=>$("qcBatchTotalQty").focus({preventScroll:true}),450)}
 }
+async function createProductionFromQcBatch(batch){
+ const productionNo=await createProductionNo();
+ const {data,error}=await sb.from("production_orders").insert({production_no:productionNo,part_number_code:batch.part_number,machine:"QC待填寫",operator_name:batch.printer_name||"",planned_qty:null,notes:`QC批次：${batch.batch_no}`,status:"active",started_at:batch.started_at||new Date().toISOString(),created_by:batch.started_by||currentUser.account}).select().single();
+ if(error)throw error;
+ const {error:linkError}=await sb.from("qc_batches").update({production_id:data.id,updated_at:new Date().toISOString()}).eq("id",batch.id);
+ if(linkError)throw linkError;
+ return data;
+}
 async function createQcBatch(){
  if(!requireCloudWrite())return;
  if(!qcBatchReady||qcCreatePending)return;
@@ -707,6 +716,8 @@ async function createQcBatch(){
   const payload={batch_no:createQcBatchNo(),part_number:part,printer_name:null,status:"in_progress",started_by:currentUser.account,difficulty_level:level,difficulty_factor:difficultyFactor(level)};
   const {data,error}=await sb.from("qc_batches").insert(payload).select().single();
   if(error)throw error;
+  const production=await createProductionFromQcBatch(data);data.production_id=production.id;
+  productions=mergeFreshRows(productions,[production]);
   recordLocalMutation();qcBatches=mergeFreshRows(qcBatches,[data]);$("qcBatchPartNumber").value="";updateQcPartDifficulty();renderAll();qcBatchMessage(`已建立 ${payload.part_number} 的新批次`,true);selectQcBatch(data.id)
  }catch(error){qcBatchMessage(error.message||"新增 QC 批次失敗")}
  finally{qcCreatePending=false;if(button)button.disabled=!qcBatchReady}
@@ -766,7 +777,9 @@ async function saveQcBatchStep(sendToPacking=false){
   let batchData=null;
   if(sendToPacking){
    const completedAt=new Date().toISOString(),result=await sb.from("qc_batches").update({status:"completed",total_quantity:totalQty,completed_by:currentUser.account,completed_date:today(),completed_at:completedAt,updated_at:completedAt}).eq("id",batch.id).eq("status","in_progress").select().single();
-   if(result.error)throw result.error;batchData=result.data;batchCommitted=true
+   if(result.error)throw result.error;batchData=result.data;
+   if(batch.production_id){const {data:closed,error:closeError}=await sb.from("production_orders").update({status:"completed",completed_at:completedAt,updated_at:completedAt}).eq("id",batch.production_id).select().single();if(closeError)throw closeError;productions=mergeFreshRows(productions,[closed])}
+   batchCommitted=true
   }
   recordLocalMutation();qcBatchSteps=mergeFreshRows(qcBatchSteps,[stepData]);if(batchData)qcBatches=mergeFreshRows(qcBatches,[batchData]);renderAll();resetQcStepPanel();qcBatchMessage(sendToPacking?"本批 QC 已完成":"已完成此道，可由下一位 QC 接手",true)
  }catch(error){
