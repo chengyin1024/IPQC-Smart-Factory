@@ -329,7 +329,7 @@ body[data-role="owner"] .card.role-owner{display:block}
 const SUPABASE_URL="https://huhenjkybvzkqczkvmkh.supabase.co";
 const SUPABASE_KEY="sb_publishable_cFXdFQJi9cAiBDNXMcHEYw_yYKMKP5D";
 const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
-const ACCOUNT_PASSWORD_HASH="PXvL6nrkJjJpUDmOsy611o9K1CAMmf25TLsCxK1yNbg=";
+const ACCOUNT_PASSWORD_HASH="Foo8A6RW4XnlUZJVtaYTfx7i1tVORlaVw/nYPEMKI88=";
 const ACCOUNTS={chengyin:{passwordHash:ACCOUNT_PASSWORD_HASH,role:"owner",name:"老闆"},"3F":{passwordHash:ACCOUNT_PASSWORD_HASH,role:"supervisor",name:"主管"},"3F1":{passwordHash:ACCOUNT_PASSWORD_HASH,role:"worker",name:"阿霞"},"3F2":{passwordHash:ACCOUNT_PASSWORD_HASH,role:"worker",name:"阿翠"},"3F3":{passwordHash:ACCOUNT_PASSWORD_HASH,role:"packer",name:"阿英"},"3F4":{passwordHash:ACCOUNT_PASSWORD_HASH,role:"worker",name:"阿億"}};
 const $=id=>document.getElementById(id);
 async function passwordHash(value){const material=await crypto.subtle.importKey("raw",new TextEncoder().encode(value),"PBKDF2",false,["deriveBits"]),bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt:new TextEncoder().encode("ipqc-smart-factory-v416"),iterations:120000,hash:"SHA-256"},material,256);return btoa(String.fromCharCode(...new Uint8Array(bits)))}
